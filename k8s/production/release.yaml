@@ -1,0 +1,74 @@
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cen4802-production
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cen4802-readiness
+  namespace: cen4802-production
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  minReadySeconds: 5
+  progressDeadlineSeconds: 120
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: cen4802-readiness
+  template:
+    metadata:
+      labels:
+        app: cen4802-readiness
+    spec:
+      containers:
+        - name: readiness-checker
+          image: cen4802-readiness:ci-19-1
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 768Mi
+          startupProbe:
+            httpGet:
+              path: /
+              port: 8080
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            periodSeconds: 10
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cen4802-readiness
+  namespace: cen4802-production
+spec:
+  type: ClusterIP
+  selector:
+    app: cen4802-readiness
+  ports:
+    - protocol: TCP
+      port: 8080
+      targetPort: 8080
