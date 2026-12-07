@@ -64,6 +64,45 @@ jobs:
             --tag "$IMAGE_TAG" .
           docker image inspect "$IMAGE_TAG" --format 'Image ID: {{.Id}}'
 
+      # Container vulnerability scanning using Anchore Grype.
+      # https://github.com/anchore/scan-action
+      - name: Scan container vulnerabilities
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6
+        with:
+          image: ${{ env.IMAGE_TAG }}
+          fail-build: false
+          output-format: json
+          output-file: ${{ runner.temp }}/container-security.json
+
+      - name: Upload container security report
+        uses: actions/upload-artifact@v4
+        with:
+          name: container-security-report
+          path: ${{ runner.temp }}/container-security.json
+          if-no-files-found: error
+
+      - name: Enforce container security policy
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/container-security.json
+        run: |
+          set -euo pipefail
+
+          jq -e '.matches | type == "array"' "$REPORT" > /dev/null
+
+          echo "Vulnerability summary:"
+          jq -r '[.matches[].vulnerability.severity] | group_by(.) | .[] | "\(.[0]): \(length)"' "$REPORT"
+
+          FIXABLE_CRITICAL=$(jq '[.matches[] | select(.vulnerability.severity == "Critical" and .vulnerability.fix.state == "fixed")] | length' "$REPORT")
+
+          echo "Fixable critical vulnerabilities: $FIXABLE_CRITICAL"
+
+          if [ "$FIXABLE_CRITICAL" -gt 0 ]; then
+            echo "::error::Container failed security acceptance policy."
+            exit 1
+          fi
+
+          echo "Automated security acceptance policy passed."
       - name: Export container image and record provenance
         if: success()
         shell: bash
